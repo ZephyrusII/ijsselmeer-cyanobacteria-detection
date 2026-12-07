@@ -1,0 +1,10 @@
+# Your Copernicus login (never put this on GitHub)
+credentials.py
+
+# Downloaded data and results (too big for GitHub, can be made again with the scripts)
+ijsselmeer_s3_tables/
+features/
+model_results/
+*.png
+
+__pycache__/

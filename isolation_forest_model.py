@@ -1,19 +1,19 @@
 """
+Step 2 of 2: the model.
 Proof of concept: Isolation Forest on Sentinel-3 OLCI data of the IJsselmeer (2025).
 
+Run preprocessing.py first: this script reads its output,
+features/ijsselmeer_features.csv.
+
 What it does:
-  1. Reads all CSVs from the download script (one per date) into one table.
-  2. Makes the features:
-       - dip_pct      : how deep the 620 nm dip is, as a % of the expected value
-       - dip_vs_normal: the dip compared to that same pixel's normal (its median
-                        over the whole year), so every pixel is compared with itself
-       - peak709_pct  : the 709 nm peak (B11), which rises when there is a lot of algae
-  3. Trains an Isolation Forest on all pixels of all dates.
-  4. Marks a pixel as "bloom-like" when it is an anomaly AND its dip is deeper than
+  1. Reads the features (dip_pct, dip_vs_normal, peak709_pct) of every pixel
+     on every date.
+  2. Trains an Isolation Forest on all pixels of all dates.
+  3. Marks a pixel as "bloom-like" when it is an anomaly AND its dip is deeper than
      normal (an anomaly can also be "too shallow", which is not a bloom).
-  5. Saves:
-       - results_per_pixel.csv : every pixel with its score and flag
-       - results_per_date.csv  : % of the lake flagged per date
+  4. Saves in model_results/:
+       - results_per_pixel.csv    : every pixel with its score and flag
+       - results_per_date.csv     : % of the lake flagged per date
        - percent_flagged_2025.png : that % over the year
        - maps_top_dates.png       : maps of the dates with the most flagged lake
 
@@ -21,7 +21,6 @@ Before running:
   py -m pip install pandas numpy scikit-learn matplotlib
 """
 
-import glob
 import os
 
 import matplotlib.pyplot as plt
@@ -32,66 +31,23 @@ from sklearn.ensemble import IsolationForest
 # ---------------------------------------------------------------
 # SETTINGS
 # ---------------------------------------------------------------
-INPUT_FOLDER = "ijsselmeer_s3_tables"
+FEATURES_FILE = os.path.join("features", "ijsselmeer_features.csv")
 OUTPUT_FOLDER = "model_results"
 CONTAMINATION = 0.05      # expected share of anomalies (5%); change to test
-SHORE_BUFFER = 1          # pixels removed along the shore (mixed land/water) 1 stands for 300
 RANDOM_STATE = 42         # same result every run random number chosen between 1-123
 N_MAPS = 6                # how many dates to show as maps no effect on results just for showing of results
 
 FEATURES = ["dip_pct", "dip_vs_normal", "peak709_pct"]
 
 
-def load_data():
-    """Read all date CSVs into one table."""
-    files = sorted(glob.glob(os.path.join(INPUT_FOLDER, "ijsselmeer_*.csv")))
-    if not files:
-        raise SystemExit(f"No CSV files found in '{INPUT_FOLDER}'")
-    data = pd.concat((pd.read_csv(f) for f in files), ignore_index=True)
-    print(f"Loaded {len(files)} dates, {len(data):,} pixels")
-    return data
-
-
-def add_pixel_id(data):
-    """Give every lake pixel a fixed row/column, so it can be followed over time."""
-    lons = np.sort(data["longitude"].round(6).unique())
-    lats = np.sort(data["latitude"].round(6).unique())[::-1]
-    data["col"] = np.searchsorted(lons, data["longitude"].round(6))
-    data["row"] = np.searchsorted(-lats, -data["latitude"].round(6))
-    data["pixel"] = data["row"] * len(lons) + data["col"]
-    return data, len(lats), len(lons)
-
-
-def remove_shore(data, n_rows, n_cols):
-    """Remove pixels next to land: they mix land and water."""
-    lake = np.zeros((n_rows, n_cols), bool)
-    lake[data["row"], data["col"]] = True
-    inner = lake.copy()
-    for _ in range(SHORE_BUFFER):
-        shrunk = inner.copy()
-        shrunk[1:, :] &= inner[:-1, :]
-        shrunk[:-1, :] &= inner[1:, :]
-        shrunk[:, 1:] &= inner[:, :-1]
-        shrunk[:, :-1] &= inner[:, 1:]
-        inner = shrunk
-    keep = inner[data["row"], data["col"]]
-    print(f"Shore buffer removed {(~keep).sum():,} pixels")
-    return data[keep].copy()
-
-
-def make_features(data):
-    """Turn the bands into the features the model uses."""
-    # 620 nm dip as a % of the expected value (line between 560 and 665 nm)
-    expected_620 = data["B06"] + (data["B08"] - data["B06"]) * (620 - 560) / (665 - 560)
-    data["dip_pct"] = (expected_620 - data["B07"]) / expected_620 * 100
-
-    # same dip compared to this pixel's own normal over the year
-    data["dip_vs_normal"] = data["dip_pct"] - data.groupby("pixel")["dip_pct"].transform("median")
-
-    # 709 nm peak above the line between 665 (B08) and 754 nm (B12), as a %
-    expected_709 = data["B08"] + (data["B12"] - data["B08"]) * (709 - 665) / (754 - 665)
-    data["peak709_pct"] = (data["B11"] - expected_709) / expected_709 * 100
-    return data
+def load_features():
+    """Read the features made by preprocessing.py."""
+    if not os.path.exists(FEATURES_FILE):
+        raise SystemExit(f"'{FEATURES_FILE}' not found: run preprocessing.py first")
+    data = pd.read_csv(FEATURES_FILE)
+    n_rows, n_cols = data["row"].max() + 1, data["col"].max() + 1
+    print(f"Loaded {data['date'].nunique()} dates, {len(data):,} pixel measurements")
+    return data, n_rows, n_cols
 
 
 def run_model(data):
@@ -154,10 +110,7 @@ def plot_maps(data, per_date, n_rows, n_cols):
 
 def main():
     os.makedirs(OUTPUT_FOLDER, exist_ok=True)
-    data = load_data()
-    data, n_rows, n_cols = add_pixel_id(data)
-    data = remove_shore(data, n_rows, n_cols)
-    data = make_features(data)
+    data, n_rows, n_cols = load_features()
     data = run_model(data)
     per_date = summarise(data)
 

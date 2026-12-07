@@ -17,12 +17,23 @@ What it does:
        - how many of the pixels are bloom-like, as a %
        - whether the centre pixel itself is bloom-like
        - the average dip_pct (a number, so you also see smaller changes)
-  4. For every water sample date, finds the nearest date with satellite data
-     and how many days apart they are.
-  5. Saves in model_results/:
+       - the average Isolation Forest score (how unusual, higher = more unusual).
+         The score does not depend on the contamination setting, so it tests the
+         model itself and not the cut-off.
+  4. For every Rijkswaterstaat water sample, finds the nearest date with
+     satellite data and how many days apart they are.
+  5. For the samples with satellite data close enough (MAX_DAYS_APART), checks
+     whether more cyanobacteria cells go with a higher score, deeper dip and
+     more bloom-like pixels (Spearman rank correlation: -1 to 1, 0 = no relation).
+  6. Saves in model_results/:
        - vrouwezand_per_date.csv : the results per date
-       - vrouwezand_samples.csv  : the sample dates next to the nearest satellite date
+       - vrouwezand_samples.csv  : the samples next to the nearest satellite date
        - vrouwezand.png          : % bloom-like around Vrouwezand over time
+
+The water samples are in vrouwezand_rws_samples.csv: the total number of
+cyanobacteria cells per ml per sample at station Vrouwezand (2019-2024), added up
+from the Rijkswaterstaat MWTL lab tables. 2025 is not in it because the report
+only gives a chart per month; add the 2025 dates and counts if you have them.
 
 Before running:
   py -m pip install pandas numpy matplotlib
@@ -48,11 +59,9 @@ STATION_LAT = 52.81035
 MAIN_SIZE = 3             # 3 x 3 pixels = 900 x 900 m (main result)
 CHECK_SIZE = 5            # 5 x 5 pixels = 1.5 x 1.5 km (check)
 
-# Dates of the Rijkswaterstaat water samples at Vrouwezand (YYYY-MM-DD).
-# Add the other sample dates from the MWTL report here.
-SAMPLE_DATES = [
-    "2025-09-24",
-]
+# Rijkswaterstaat water samples at Vrouwezand: sample_date, cyano_cells_per_ml
+SAMPLES_FILE = "vrouwezand_rws_samples.csv"
+MAX_DAYS_APART = 3        # only compare samples with satellite data this close
 
 
 def load_results():
@@ -60,7 +69,8 @@ def load_results():
     if not os.path.exists(RESULTS_FILE):
         raise SystemExit(f"'{RESULTS_FILE}' not found: run isolation_forest_model.py first")
     data = pd.read_csv(RESULTS_FILE,
-                       usecols=["date", "longitude", "latitude", "dip_pct", "bloom_like"])
+                       usecols=["date", "longitude", "latitude", "dip_pct",
+                                "score", "bloom_like"])
     print(f"Loaded {data['date'].nunique()} dates, {len(data):,} pixel measurements")
     return data
 
@@ -90,6 +100,7 @@ def summarise_window(data, row, col, size, all_dates):
         pixels=("bloom_like", "size"),
         bloom_like=("bloom_like", "sum"),
         mean_dip_pct=("dip_pct", "mean"),
+        mean_score=("score", "mean"),
     )
     # dates where all pixels here were cloud are kept, with 0 pixels
     per_date = per_date.reindex(all_dates)
@@ -104,36 +115,62 @@ def centre_pixel(data, row, col, all_dates):
     return centre.set_index("date")["bloom_like"].reindex(all_dates).rename("centre_bloom_like")
 
 
-def match_samples(per_date):
-    """For every sample date, the nearest date with satellite data around the station."""
-    has_data = per_date[per_date[f"{MAIN_SIZE}x{MAIN_SIZE}_pixels"] > 0].copy()
+def load_samples():
+    """Read the Rijkswaterstaat water samples."""
+    samples = pd.read_csv(SAMPLES_FILE)
+    print(f"Loaded {len(samples)} water samples from '{SAMPLES_FILE}'")
+    return samples
+
+
+def match_samples(per_date, samples):
+    """For every sample, the nearest date with satellite data around the station."""
+    main = f"{MAIN_SIZE}x{MAIN_SIZE}_"
+    has_data = per_date[per_date[main + "pixels"] > 0]
     sat_dates = pd.to_datetime(has_data.index)
     rows = []
-    for sample in SAMPLE_DATES:
-        sample_day = pd.Timestamp(sample)
+    for _, sample in samples.iterrows():
+        sample_day = pd.Timestamp(sample["sample_date"])
         nearest = int(np.abs(sat_dates - sample_day).argmin())
         sat_day = sat_dates[nearest]
         result = has_data.iloc[nearest]
         rows.append({
-            "sample_date": sample,
+            "sample_date": sample["sample_date"],
+            "cyano_cells_per_ml": sample["cyano_cells_per_ml"],
             "satellite_date": sat_day.strftime("%Y-%m-%d"),
             "days_apart": abs((sat_day - sample_day).days),
-            f"{MAIN_SIZE}x{MAIN_SIZE}_pct_bloom_like": result[f"{MAIN_SIZE}x{MAIN_SIZE}_pct_bloom_like"],
+            main + "mean_score": result[main + "mean_score"],
+            main + "mean_dip_pct": result[main + "mean_dip_pct"],
+            main + "pct_bloom_like": result[main + "pct_bloom_like"],
             "centre_bloom_like": result["centre_bloom_like"],
-            f"{MAIN_SIZE}x{MAIN_SIZE}_mean_dip_pct": result[f"{MAIN_SIZE}x{MAIN_SIZE}_mean_dip_pct"],
         })
     return pd.DataFrame(rows)
 
 
-def plot_station(per_date):
+def compare_with_samples(matched):
+    """Spearman correlation between the cell counts and the satellite results."""
+    main = f"{MAIN_SIZE}x{MAIN_SIZE}_"
+    close = matched[matched["days_apart"] <= MAX_DAYS_APART]
+    summer = close[pd.to_datetime(close["sample_date"]).dt.month.between(6, 9)]
+    print(f"\nDo more cyanobacteria cells go with ...? (Spearman, -1 to 1, 0 = no relation)")
+    print(f"Only samples with satellite data within {MAX_DAYS_APART} days.")
+    for label, part in [("all months", close), ("June-September only", summer)]:
+        print(f"  {label} ({len(part)} samples):")
+        for column, text in [(main + "mean_score", "higher score"),
+                             (main + "mean_dip_pct", "deeper 620 nm dip"),
+                             (main + "pct_bloom_like", "more bloom-like pixels")]:
+            rho = part["cyano_cells_per_ml"].corr(part[column], method="spearman")
+            print(f"    {text:<24} {rho:5.2f}")
+
+
+def plot_station(per_date, samples):
     dates = pd.to_datetime(per_date.index)
     fig, ax = plt.subplots(figsize=(11, 4))
     ax.bar(dates, per_date[f"{MAIN_SIZE}x{MAIN_SIZE}_pct_bloom_like"], width=2.5,
            color="#2a9d8f", label=f"{MAIN_SIZE} x {MAIN_SIZE} pixels around Vrouwezand")
     ax.plot(dates, per_date[f"{CHECK_SIZE}x{CHECK_SIZE}_pct_bloom_like"], "o", ms=3,
             color="#888888", label=f"{CHECK_SIZE} x {CHECK_SIZE} pixels (check)")
-    for i, sample in enumerate(SAMPLE_DATES):
-        ax.axvline(pd.Timestamp(sample), color="#c0392b", ls="--", lw=1,
+    for i, sample in enumerate(samples["sample_date"]):
+        ax.axvline(pd.Timestamp(sample), color="#c0392b", ls="--", lw=0.6,
                    label="Water sample date" if i == 0 else None)
     ax.set_ylabel("% of pixels bloom-like")
     ax.set_title("Station Vrouwezand: bloom-like pixels around the station")
@@ -146,6 +183,7 @@ def plot_station(per_date):
 
 def main():
     data = load_results()
+    samples = load_samples()
     data, lons, lats = add_grid_position(data)
     row, col = find_station_pixel(lons, lats)
     all_dates = sorted(data["date"].unique())
@@ -158,9 +196,9 @@ def main():
     per_date.index.name = "date"
     per_date.round(3).to_csv(os.path.join(OUTPUT_FOLDER, "vrouwezand_per_date.csv"))
 
-    samples = match_samples(per_date)
-    samples.round(3).to_csv(os.path.join(OUTPUT_FOLDER, "vrouwezand_samples.csv"), index=False)
-    plot_station(per_date)
+    matched = match_samples(per_date, samples)
+    matched.round(3).to_csv(os.path.join(OUTPUT_FOLDER, "vrouwezand_samples.csv"), index=False)
+    plot_station(per_date, samples)
 
     main_pct = f"{MAIN_SIZE}x{MAIN_SIZE}_pct_bloom_like"
     print(f"Dates with data at Vrouwezand: {(per_date[f'{MAIN_SIZE}x{MAIN_SIZE}_pixels'] > 0).sum()} "
@@ -168,7 +206,8 @@ def main():
     print("Top dates (% of pixels around Vrouwezand bloom-like):")
     print(per_date.nlargest(10, main_pct)[[main_pct, "centre_bloom_like"]].round(1).to_string())
     print("\nWater samples next to the nearest satellite date:")
-    print(samples.round(1).to_string(index=False))
+    print(matched.round(2).to_string(index=False))
+    compare_with_samples(matched)
     print(f"\nResults saved in '{OUTPUT_FOLDER}'")
 
 

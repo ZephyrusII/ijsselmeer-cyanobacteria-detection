@@ -9,16 +9,14 @@ What it does:
   1. Reads the features (dip_pct, dip_vs_normal, peak709_pct) of every pixel
      on every date.
   2. Trains an Isolation Forest on all pixels of all dates.
-  3. Marks a pixel as "bloom-like" when it is an anomaly AND its dip is deeper than
-     normal (an anomaly can also be "too shallow", which is not a bloom).
+  3. Marks a pixel as "bloom-like" when it is an anomaly AND its 620nm dip is deeper than
+     normal
   4. Saves in model_results/:
        - results_per_pixel.csv    : every pixel with its score and flag
        - results_per_date.csv     : % of the lake flagged per date
        - percent_flagged_2025.png : that % over the year
        - maps_top_dates.png       : maps of the dates with the most flagged lake
 
-Before running:
-  py -m pip install pandas numpy scikit-learn matplotlib
 """
 
 import os

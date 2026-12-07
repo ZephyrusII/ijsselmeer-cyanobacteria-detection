@@ -82,11 +82,11 @@ def plot_percent(per_date):
     ax.plot(dates, per_date["pct_anomaly"], "o", ms=3, color="#888888",
             label="All anomalies")
     ax.set_ylabel("% of clear lake flagged")
-    ax.set_title("IJsselmeer 2025: share of the lake flagged by the Isolation Forest")
+    ax.set_title("IJsselmeer 2017_2025: share of the lake flagged by the Isolation Forest")
     ax.legend(frameon=False)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig(os.path.join(OUTPUT_FOLDER, "percent_flagged_2025.png"), dpi=150)
+    fig.savefig(os.path.join(OUTPUT_FOLDER, "percent_flagged_2017_2025.png"), dpi=150)
     plt.close(fig)
 
 

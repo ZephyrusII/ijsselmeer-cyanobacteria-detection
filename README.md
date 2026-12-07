@@ -10,6 +10,7 @@ bloom-like (cyanobacteria) on each day.
 |---|---|
 | `preprocessing.py` | **Step 1.** Downloads Sentinel-3 OLCI L1B data, removes no-data and cloudy pixels, skips cloudy days, removes the shore buffer and makes the features. Output: `features/ijsselmeer_features.csv` |
 | `isolation_forest_model.py` | **Step 2.** Runs the Isolation Forest on the features and makes the results. Output: `model_results/` |
+| `vrouwezand_check.py` | **Step 3 (test).** Looks at the model results in the 3 x 3 pixels around station Vrouwezand and compares them with the water sample dates. Output: `model_results/vrouwezand_*` |
 | `make_preprocessing_flowchart.py` | Draws `preprocessing_flowchart.png` (the preprocessing steps) |
 | `ijsselmeer.geojson` | Outline of the lake, drawn in the Copernicus Browser |
 | `credentials_example.py` | Template for your Copernicus login |
@@ -30,6 +31,11 @@ bloom-like (cyanobacteria) on each day.
 4. Run the model:
    ```
    py isolation_forest_model.py
+   ```
+
+5. Optional, look at station Vrouwezand:
+   ```
+   py vrouwezand_check.py
    ```
 
 Without `credentials.py`, `preprocessing.py` skips the download and uses the CSVs

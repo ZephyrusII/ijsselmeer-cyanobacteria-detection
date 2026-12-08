@@ -35,7 +35,7 @@ CONTAMINATION = 0.05      # expected share of anomalies (5%); change to test
 RANDOM_STATE = 42         # same result every run random number chosen between 1-123
 N_MAPS = 6                # how many dates to show as maps no effect on results just for showing of results
 
-FEATURES = ["dip_pct", "dip_vs_normal", "peak709_pct"]
+FEATURES = ["dip_pct", "peak709_pct"]#testing outcome  if i remove dip vs normal as an anomaly
 
 
 def load_features():

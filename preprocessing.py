@@ -20,15 +20,6 @@ What it does:
        - peak709_pct  : the 709 nm peak (B11), which rises when there is a lot of algae
   8. Saves everything in features/ijsselmeer_features.csv.
      The model script (isolation_forest_model.py) reads that file.
-
-Before running:
-  py -m pip install sentinelhub pandas numpy
-  Make an OAuth client in your Copernicus Data Space account
-  (dashboard -> User settings -> OAuth clients), copy credentials_example.py
-  to credentials.py and paste the client ID and secret there.
-  credentials.py is never uploaded to GitHub (see .gitignore).
-  Without credentials.py the download is skipped and only the CSVs
-  you already have are used.
 """
 
 import glob
@@ -42,7 +33,7 @@ import pandas as pd
 # ---------------------------------------------------------------
 # SETTINGS - change these
 # ---------------------------------------------------------------
-YEARS = range(2019, 2026)          # 2017 till 2025 because full year dates
+YEARS = range(2017, 2026)          # 2017 till 2025 because full year dates
 MONTHS = range(1, 13)              # January to December
 RESOLUTION_M = 300                 # Sentinel-3 OLCI native pixel size
 CLOUD_B17 = 0.05                   # B17 above this = cloud / haze / land
@@ -52,10 +43,7 @@ SHORE_BUFFER = 1                   # pixels removed along the shore (mixed land/
 DOWNLOAD_FOLDER = "ijsselmeer_s3_tables"    # one CSV per date
 FEATURES_FILE = os.path.join("features", "ijsselmeer_features.csv")
 
-# Your own outline from the Copernicus Browser.
-# In the browser, click the "copy" icon (top left of the area toolbar)
-# and save it as ijsselmeer.geojson next to this script.
-# If the file is not there, a simple box around the lake is used.
+# my outline from the Copernicus Browser.
 GEOJSON_FILE = "ijsselmeer.geojson"
 FALLBACK_BOX = (5.0, 52.5, 5.8, 53.1)   # west, south, east, north
 
@@ -220,7 +208,7 @@ def download_all():
 
 
 # ===============================================================
-# PART B: FROM CSVs TO FEATURES (steps 5-8)
+# PART B: FROM CSVs TO FEATURES (steps 5-8) this part was previously in the modeling doc
 # ===============================================================
 def load_data():
     """Step 5a: read all date CSVs into one table."""

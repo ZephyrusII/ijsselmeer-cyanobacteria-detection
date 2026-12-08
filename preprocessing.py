@@ -42,7 +42,7 @@ import pandas as pd
 # ---------------------------------------------------------------
 # SETTINGS - change these
 # ---------------------------------------------------------------
-YEARS = range(2017, 2026)          # 2017 till 2025 because full year dates
+YEARS = range(2019, 2026)          # 2017 till 2025 because full year dates
 MONTHS = range(1, 13)              # January to December
 RESOLUTION_M = 300                 # Sentinel-3 OLCI native pixel size
 CLOUD_B17 = 0.05                   # B17 above this = cloud / haze / land

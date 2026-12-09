@@ -35,7 +35,7 @@ CONTAMINATION = 0.05      # expected share of anomalies (5%); change to test
 RANDOM_STATE = 42         # same result every run random number chosen between 1-123
 N_MAPS = 6                # how many dates to show as maps no effect on results just for showing of results
 
-FEATURES = ["dip_pct", "dip_vs_normal"]#testing outcome  if i remove peak709_pct it will not be used in the model and the results will be different
+FEATURES = ["dip_pct", "peak709_pct"]# using this combo gives better results 
 
 
 def load_features():
@@ -54,6 +54,8 @@ def run_model(data):
                             random_state=RANDOM_STATE, n_jobs=-1)
     data["anomaly"] = model.fit_predict(data[FEATURES]) == -1
     data["score"] = -model.score_samples(data[FEATURES])     # higher = more unusual makes it easier to read taken from a paper Liu et al. (2008) he used 0to 1 where 1 was an anomaly
+    # bloom-like = unusual AND deeper 620 dip than normal for that pixel
+    data.loc[data["dip_vs_normal"] <= 0, "score"] = 0
     # bloom-like = unusual AND deeper 620 dip than normal for that pixel
     data["bloom_like"] = data["anomaly"] & (data["dip_vs_normal"] > 0)
     return data

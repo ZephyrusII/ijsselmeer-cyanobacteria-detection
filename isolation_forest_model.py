@@ -36,7 +36,7 @@ RANDOM_STATE = 42         # same result every run random number chosen between 1
 N_MAPS = 6                # how many dates to show as maps no effect on results just for showing of results
 
 FEATURES = ["dip_pct", "peak709_pct"]# using this combo gives better results 
-
+TRAIN_MONTHS = [2, 3, 4]   # test: train only on February-April (months with the lowest average dip)
 
 def load_features():
     """Read the features made by preprocessing.py."""
@@ -49,15 +49,16 @@ def load_features():
 
 
 def run_model(data):
-    """Train the Isolation Forest and flag the anomalies."""
+    """Train the Isolation Forest on February-April and flag the anomalies on all dates."""
     model = IsolationForest(n_estimators=200, contamination=CONTAMINATION,
                             random_state=RANDOM_STATE, n_jobs=-1)
-    data["anomaly"] = model.fit_predict(data[FEATURES]) == -1
-    data["score"] = -model.score_samples(data[FEATURES])     # higher = more unusual makes it easier to read taken from a paper Liu et al. (2008) he used 0to 1 where 1 was an anomaly
-    # bloom-like = unusual AND deeper 620 dip than normal for that pixel
-    data.loc[data["dip_vs_normal"] <= 0, "score"] = 0
-    # bloom-like = unusual AND deeper 620 dip than normal for that pixel
-    data["bloom_like"] = data["anomaly"] & (data["dip_vs_normal"] > 0)
+    months = data["date"].str[5:7].astype(int)
+    train = data[months.isin(TRAIN_MONTHS)]
+    model.fit(train[FEATURES])                                   # learn "normal" from February-April only
+    data["anomaly"] = model.predict(data[FEATURES]) == -1        # then judge all dates
+    data["score"] = -model.score_samples(data[FEATURES])         # higher = more unusual (Liu et al. 2008)
+    data.loc[data["dip_vs_normal"] <= 0, "score"] = 0            # test 1: only deeper dips than normal count
+    data["bloom_like"] = data["anomaly"] & (data["dip_vs_normal"] > 0)   # unusual AND deeper dip than normal
     return data
 
 
@@ -91,20 +92,26 @@ def plot_percent(per_date):
 
 
 def plot_maps(data, per_date, n_rows, n_cols):
-    top = per_date.nlargest(N_MAPS, "pct_bloom_like")["date"].sort_values()
-    fig, axes = plt.subplots(1, len(top), figsize=(3.2 * len(top), 4.6))
+    """Maps of the top dates: model decides WHERE (bloom-like), dip depth shows HOW STRONG."""
+    full = per_date[per_date["pixels"] >= 0.5 * per_date["pixels"].max()]   # skip mostly cloudy dates
+    top = full.nlargest(N_MAPS, "pct_bloom_like")["date"].sort_values()
+    fig, axes = plt.subplots(1, len(top), figsize=(3.2 * len(top), 4.8))
     for ax, day in zip(np.atleast_1d(axes), top):
         d = data[data["date"] == day]
-        grid = np.full((n_rows, n_cols), np.nan)
-        grid[d["row"], d["col"]] = d["bloom_like"].astype(float) + 1   # 1 normal, 2 flagged
-        ax.imshow(grid, cmap=plt.matplotlib.colors.ListedColormap(["#cfe3ef", "#1b7f3a"]),
-                  vmin=1, vmax=2, interpolation="nearest")
+        water = np.full((n_rows, n_cols), np.nan)
+        water[d["row"], d["col"]] = 1                                    # all clear water pixels
+        bloom = np.full((n_rows, n_cols), np.nan)
+        b = d[d["bloom_like"]]
+        bloom[b["row"], b["col"]] = b["dip_pct"]                         # dip depth of bloom-like pixels
+        ax.imshow(water, cmap=plt.matplotlib.colors.ListedColormap(["#cfe3ef"]),
+                  interpolation="nearest")                               # normal water = light blue
+        im = ax.imshow(bloom, cmap="YlGn", vmin=5, vmax=20, interpolation="nearest")
         pct = per_date.loc[per_date["date"] == day, "pct_bloom_like"].iloc[0]
-        ax.set_title(f"{day}\n{pct:.1f}% flagged", fontsize=10)
+        ax.set_title(f"{day}\n{pct:.1f}% bloom-like", fontsize=10)
         ax.axis("off")
-    fig.suptitle("Dates with the most bloom-like pixels (green = flagged, blue = normal)")
-    fig.tight_layout(rect=[0, 0, 1, 0.92])
-    fig.savefig(os.path.join(OUTPUT_FOLDER, "maps_top_dates.png"), dpi=150)
+    fig.colorbar(im, ax=axes, shrink=0.6, label="620 nm dip (%) of bloom-like pixels")
+    fig.suptitle("Dates with the most bloom-like pixels (blue = normal, green = bloom-like, darker = deeper dip)")
+    fig.savefig(os.path.join(OUTPUT_FOLDER, "maps_top_dates.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 

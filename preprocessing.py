@@ -37,8 +37,11 @@ YEARS = range(2017, 2026)          # 2017 till 2025 because full year dates
 MONTHS = range(1, 13)              # January to December
 RESOLUTION_M = 300                 # Sentinel-3 OLCI native pixel size
 CLOUD_B17 = 0.05                   # B17 above this = cloud / haze / land
-MIN_CLEAR_FRACTION = 0.5           # skip dates with less clear water than this
 SHORE_BUFFER = 1                   # pixels removed along the shore (mixed land/water) 1 stands for 300
+
+DOWNLOAD = True                    # NEW: True = download new dates (slow, only needed once); False = only use the CSVs you already have
+DOWNLOAD_MIN_CLEAR = 0.1           # NEW: download and save every day with at least 10% clear (lowest test level)
+MIN_CLEAR_FRACTION = 0.5           # CHANGED: test 0.1 / 0.3 / 0.5 / 0.7 / 0.9 - share of the WHOLE lake that must be clear
 
 DOWNLOAD_FOLDER = "ijsselmeer_s3_tables"    # one CSV per date
 FEATURES_FILE = os.path.join("features", "ijsselmeer_features.csv")
@@ -200,7 +203,7 @@ def download_all():
         except Exception as error:         # keep going if one date fails
             print(f"{day}: failed ({error})")
             continue
-        if clear_fraction < MIN_CLEAR_FRACTION:
+        if clear_fraction < DOWNLOAD_MIN_CLEAR:
             print(f"{day}: skipped, only {clear_fraction:.0%} clear water")
             continue
         table.to_csv(out_file, index=False)
@@ -246,6 +249,14 @@ def remove_shore(data, n_rows, n_cols):
     print(f"Shore buffer removed {(~keep).sum():,} pixels, {keep.sum():,} left")
     return data[keep].copy()
 
+def remove_cloudy_dates(data):                                             # NEW
+    """Step 6b: skip dates where too little of the WHOLE lake is clear."""
+    lake_pixels = data["pixel"].nunique()                                  # all lake pixels (about 9,600)
+    share = data.groupby("date")["pixel"].transform("size") / lake_pixels  # clear pixels that day / whole lake
+    keep = share >= MIN_CLEAR_FRACTION
+    print(f"{data.loc[keep, 'date'].nunique()} of {data['date'].nunique()} dates have at least "
+          f"{MIN_CLEAR_FRACTION:.0%} of the lake clear")
+    return data[keep].copy()
 
 def make_features(data):
     """Step 7: turn the bands into the features the model uses."""
@@ -267,6 +278,7 @@ def build_features():
     data = load_data()
     data, n_rows, n_cols = add_pixel_id(data)
     data = remove_shore(data, n_rows, n_cols)
+    data = remove_cloudy_dates(data)          # NEW: step 6b, count against the whole lake
     data = make_features(data)
 
     os.makedirs(os.path.dirname(FEATURES_FILE), exist_ok=True)
@@ -275,7 +287,8 @@ def build_features():
 
 
 def main():
-    download_all()
+    if DOWNLOAD:
+        download_all()
     build_features()
 
 

@@ -51,7 +51,7 @@ BANDS = [f"B{i:02d}" for i in range(1, 22)]
 
 # Columns saved in the features file (what the model script needs)
 KEEP_COLUMNS = ["date", "longitude", "latitude", "row", "col", "pixel",
-                "B07", "B17", "dip_pct", "dip_vs_normal", "peak709_pct", "ci"]
+                "B07", "B17", "dip_pct", "dip_vs_normal", "peak709_pct"]
 
 
 # ===============================================================
@@ -259,9 +259,6 @@ def make_features(data):
     # 709 nm peak above the line between 665 (B08) and 754 nm (B12), as a %
     expected_709 = data["B08"] + (data["B12"] - data["B08"]) * (709 - 665) / (754 - 665)
     data["peak709_pct"] = (data["B11"] - expected_709) / expected_709 * 100
-    # Cyanobacteria Index (Wynne et al. 2008): shape of the spectrum around 681 nm
-    ss681 = data["B10"] - data["B08"] - (data["B11"] - data["B08"]) * (681 - 665) / (709 - 665)
-    data["ci"] = -ss681
     return data
 
 

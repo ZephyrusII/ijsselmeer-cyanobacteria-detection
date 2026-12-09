@@ -253,8 +253,12 @@ def make_features(data):
     expected_620 = data["B06"] + (data["B08"] - data["B06"]) * (620 - 560) / (665 - 560)
     data["dip_pct"] = (expected_620 - data["B07"]) / expected_620 * 100
 
-    # same dip compared to this pixel's own normal over the year
-    data["dip_vs_normal"] = data["dip_pct"] - data.groupby("pixel")["dip_pct"].transform("median")
+    # test: compare the dip with this pixel's normal in January-April (clean water, hardly any blooms)
+    spring = data["date"].str[5:7].astype(int).between(1, 4)
+    spring_normal = data[spring].groupby("pixel")["dip_pct"].median()
+    year_normal = data.groupby("pixel")["dip_pct"].median()
+    normal = data["pixel"].map(spring_normal).fillna(data["pixel"].map(year_normal))
+    data["dip_vs_normal"] = data["dip_pct"] - normal
 
     # 709 nm peak above the line between 665 (B08) and 754 nm (B12), as a %
     expected_709 = data["B08"] + (data["B12"] - data["B08"]) * (709 - 665) / (754 - 665)

@@ -45,7 +45,7 @@ SHORE_BUFFER = 1                   # pixels removed along the shore (mixed land/
 
 DOWNLOAD = False                   # NEW: True = download new dates (slow, only needed once); False = only use the CSVs you already have
 DOWNLOAD_MIN_CLEAR = 0.1           # NEW: download and save every day with at least 10% clear (lowest test level)
-MIN_CLEAR_FRACTION = 0.9           # CHANGED: test 0.1 / 0.3 / 0.5 / 0.7 / 0.9 - share of the WHOLE lake that must be clear
+MIN_CLEAR_FRACTION = 0.5           # CHANGED: test 0.1 / 0.3 / 0.5 / 0.7 / 0.9 - share of the WHOLE lake that must be clear
 
 DOWNLOAD_FOLDER = "ijsselmeer_s3_tables"    # one CSV per date
 FEATURES_FILE = os.path.join("features", "ijsselmeer_features.csv")

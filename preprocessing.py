@@ -9,10 +9,14 @@ What it does:
   2. For each date, downloads ONLY the IJsselmeer area (all 21 bands,
      reflectance, same as the Copernicus Browser "Analytical" download).
   3. Removes no-data pixels and cloudy pixels (B17 / 865 nm threshold)
-     and skips days with too little clear water.
+     and skips days with less than 10% clear water (DOWNLOAD_MIN_CLEAR).
   4. Saves one CSV per date in ijsselmeer_s3_tables/.
+     Steps 1-4 only run when DOWNLOAD = True; after the first download
+     set it to False so the script only uses the CSVs already saved.
   5. Combines all CSVs into one table and gives every pixel a fixed position.
   6. Removes the shore buffer (pixels that mix land and water).
+  6b. Skips dates where less than MIN_CLEAR_FRACTION of the WHOLE lake is clear
+      (used for the cloud % test: 10 / 30 / 50 / 70 / 90%).
   7. Makes the features:
        - dip_pct      : how deep the 620 nm dip is, as a % of the expected value
        - dip_vs_normal: the dip compared to that same pixel's normal (its median
@@ -20,15 +24,6 @@ What it does:
        - peak709_pct  : the 709 nm peak (B11), which rises when there is a lot of algae
   8. Saves everything in features/ijsselmeer_features.csv.
      The model script (isolation_forest_model.py) reads that file.
-
-Before running:
-  py -m pip install sentinelhub pandas numpy
-  Make an OAuth client in your Copernicus Data Space account
-  (dashboard -> User settings -> OAuth clients), copy credentials_example.py
-  to credentials.py and paste the client ID and secret there.
-  credentials.py is never uploaded to GitHub (see .gitignore).
-  Without credentials.py the download is skipped and only the CSVs
-  you already have are used.
 """
 
 import glob
@@ -46,16 +41,16 @@ YEARS = range(2017, 2026)          # 2017 till 2025 because full year dates
 MONTHS = range(1, 13)              # January to December
 RESOLUTION_M = 300                 # Sentinel-3 OLCI native pixel size
 CLOUD_B17 = 0.05                   # B17 above this = cloud / haze / land
-MIN_CLEAR_FRACTION = 0.5           # skip dates with less clear water than this
 SHORE_BUFFER = 1                   # pixels removed along the shore (mixed land/water) 1 stands for 300
+
+DOWNLOAD = False                   # NEW: True = download new dates (slow, only needed once); False = only use the CSVs you already have
+DOWNLOAD_MIN_CLEAR = 0.1           # NEW: download and save every day with at least 10% clear (lowest test level)
+MIN_CLEAR_FRACTION = 0.5           # CHANGED: test 0.1 / 0.3 / 0.5 / 0.7 / 0.9 - share of the WHOLE lake that must be clear
 
 DOWNLOAD_FOLDER = "ijsselmeer_s3_tables"    # one CSV per date
 FEATURES_FILE = os.path.join("features", "ijsselmeer_features.csv")
 
-# Your own outline from the Copernicus Browser.
-# In the browser, click the "copy" icon (top left of the area toolbar)
-# and save it as ijsselmeer.geojson next to this script.
-# If the file is not there, a simple box around the lake is used.
+# my outline from the Copernicus Browser.
 GEOJSON_FILE = "ijsselmeer.geojson"
 FALLBACK_BOX = (5.0, 52.5, 5.8, 53.1)   # west, south, east, north
 
@@ -212,7 +207,7 @@ def download_all():
         except Exception as error:         # keep going if one date fails
             print(f"{day}: failed ({error})")
             continue
-        if clear_fraction < MIN_CLEAR_FRACTION:
+        if clear_fraction < DOWNLOAD_MIN_CLEAR:
             print(f"{day}: skipped, only {clear_fraction:.0%} clear water")
             continue
         table.to_csv(out_file, index=False)
@@ -220,7 +215,7 @@ def download_all():
 
 
 # ===============================================================
-# PART B: FROM CSVs TO FEATURES (steps 5-8)
+# PART B: FROM CSVs TO FEATURES (steps 5-8) this part was previously in the modeling doc
 # ===============================================================
 def load_data():
     """Step 5a: read all date CSVs into one table."""
@@ -258,6 +253,14 @@ def remove_shore(data, n_rows, n_cols):
     print(f"Shore buffer removed {(~keep).sum():,} pixels, {keep.sum():,} left")
     return data[keep].copy()
 
+def remove_cloudy_dates(data):                                             # NEW
+    """Step 6b: skip dates where too little of the WHOLE lake is clear."""
+    lake_pixels = data["pixel"].nunique()                                  # all lake pixels (about 9,600)
+    share = data.groupby("date")["pixel"].transform("size") / lake_pixels  # clear pixels that day / whole lake
+    keep = share >= MIN_CLEAR_FRACTION
+    print(f"{data.loc[keep, 'date'].nunique()} of {data['date'].nunique()} dates have at least "
+          f"{MIN_CLEAR_FRACTION:.0%} of the lake clear")
+    return data[keep].copy()
 
 def make_features(data):
     """Step 7: turn the bands into the features the model uses."""
@@ -279,6 +282,7 @@ def build_features():
     data = load_data()
     data, n_rows, n_cols = add_pixel_id(data)
     data = remove_shore(data, n_rows, n_cols)
+    data = remove_cloudy_dates(data)          # NEW: step 6b, count against the whole lake
     data = make_features(data)
 
     os.makedirs(os.path.dirname(FEATURES_FILE), exist_ok=True)
@@ -287,7 +291,8 @@ def build_features():
 
 
 def main():
-    download_all()
+    if DOWNLOAD:
+        download_all()
     build_features()
 
 

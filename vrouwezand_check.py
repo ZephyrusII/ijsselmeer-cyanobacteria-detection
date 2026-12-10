@@ -119,7 +119,10 @@ def load_samples():
     """Read the Rijkswaterstaat water samples."""
     samples = pd.read_csv(SAMPLES_FILE)
     # accept both 2019-03-18 and 18/03/2019 (Excel changes the date format when it saves)
-    samples["sample_date"] = pd.to_datetime(samples["sample_date"], format="mixed", dayfirst=True).dt.strftime("%Y-%m-%d")
+    dates = samples["sample_date"].astype(str)
+    iso = pd.to_datetime(dates, format="%Y-%m-%d", errors="coerce")
+    dutch = pd.to_datetime(dates, format="%d/%m/%Y", errors="coerce")
+    samples["sample_date"] = iso.fillna(dutch).dt.strftime("%Y-%m-%d")
     print(f"Loaded {len(samples)} water samples from '{SAMPLES_FILE}'")
     return samples
 

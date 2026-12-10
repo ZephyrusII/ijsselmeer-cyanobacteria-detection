@@ -5,6 +5,11 @@ credentials.py
 ijsselmeer_s3_tables/
 features/
 model_results/
+model_results_10/
+model_results_30/
+model_results_50/
+model_results_70/
+model_results_90/
 *.png
 
 __pycache__/

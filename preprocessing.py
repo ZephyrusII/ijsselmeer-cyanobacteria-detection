@@ -9,10 +9,14 @@ What it does:
   2. For each date, downloads ONLY the IJsselmeer area (all 21 bands,
      reflectance, same as the Copernicus Browser "Analytical" download).
   3. Removes no-data pixels and cloudy pixels (B17 / 865 nm threshold)
-     and skips days with too little clear water.
+     and skips days with less than 10% clear water (DOWNLOAD_MIN_CLEAR).
   4. Saves one CSV per date in ijsselmeer_s3_tables/.
+     Steps 1-4 only run when DOWNLOAD = True; after the first download
+     set it to False so the script only uses the CSVs already saved.
   5. Combines all CSVs into one table and gives every pixel a fixed position.
   6. Removes the shore buffer (pixels that mix land and water).
+  6b. Skips dates where less than MIN_CLEAR_FRACTION of the WHOLE lake is clear
+      (used for the cloud % test: 10 / 30 / 50 / 70 / 90%).
   7. Makes the features:
        - dip_pct      : how deep the 620 nm dip is, as a % of the expected value
        - dip_vs_normal: the dip compared to that same pixel's normal (its median
@@ -39,9 +43,9 @@ RESOLUTION_M = 300                 # Sentinel-3 OLCI native pixel size
 CLOUD_B17 = 0.05                   # B17 above this = cloud / haze / land
 SHORE_BUFFER = 1                   # pixels removed along the shore (mixed land/water) 1 stands for 300
 
-DOWNLOAD = True                    # NEW: True = download new dates (slow, only needed once); False = only use the CSVs you already have
+DOWNLOAD = False                   # NEW: True = download new dates (slow, only needed once); False = only use the CSVs you already have
 DOWNLOAD_MIN_CLEAR = 0.1           # NEW: download and save every day with at least 10% clear (lowest test level)
-MIN_CLEAR_FRACTION = 0.5           # CHANGED: test 0.1 / 0.3 / 0.5 / 0.7 / 0.9 - share of the WHOLE lake that must be clear
+MIN_CLEAR_FRACTION = 0.9           # CHANGED: test 0.1 / 0.3 / 0.5 / 0.7 / 0.9 - share of the WHOLE lake that must be clear
 
 DOWNLOAD_FOLDER = "ijsselmeer_s3_tables"    # one CSV per date
 FEATURES_FILE = os.path.join("features", "ijsselmeer_features.csv")
